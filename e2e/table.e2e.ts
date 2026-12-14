@@ -81,8 +81,9 @@ test("swaps the label/value pairs for a card snippet", async ({ page }) => {
   await page.getByTestId("card-snippet").check();
 
   await expect(page.locator(`${narrow} .plinth-card`).first()).toHaveCSS("display", "block");
-  // Never both: the label/value pairs step aside for the card rather than stacking under it.
-  await expect(page.locator(`${narrow} tbody .plinth-cell`).first()).toHaveCSS("display", "none");
+  // Never both: each frame builds only the form it shows, so neither carries the other hidden.
+  await expect(page.locator(`${narrow} tbody .plinth-cell`)).toHaveCount(0);
+  await expect(page.locator(`${wide} .plinth-card`)).toHaveCount(0);
 });
 
 test("reports the row that was clicked", async ({ page }) => {

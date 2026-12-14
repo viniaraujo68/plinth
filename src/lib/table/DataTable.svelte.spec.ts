@@ -192,23 +192,51 @@ it("keeps the header row and hides the sort menu in table form", () => {
   expect(menu && getComputedStyle(menu).display).toBe("none");
 });
 
-it("swaps the label/value pairs for a card snippet when one is given", () => {
+const cardCount = () => document.querySelectorAll("tbody .plinth-card").length;
+const cellCount = () => document.querySelectorAll("tbody .plinth-cell").length;
+
+it("swaps the label/value pairs for a card snippet when one is given", async () => {
   render(Harness, { width: NARROW, withCard: true });
 
+  await expect.poll(cellCount).toBe(0);
   const card = document.querySelector<HTMLElement>(".plinth-card");
-  const cell = document.querySelector<HTMLElement>("tbody .plinth-cell");
-
   expect(card && getComputedStyle(card).display).toBe("block");
-  expect(cell && getComputedStyle(cell).display).toBe("none");
   expect(document.querySelectorAll("[data-testid='language-card']")).toHaveLength(3);
 });
 
-it("hides the card snippet in table form", () => {
+it("builds no card snippet in table form", async () => {
   render(Harness, { withCard: true });
 
-  const card = document.querySelector<HTMLElement>(".plinth-card");
+  await expect.poll(cardCount).toBe(0);
+  expect(cellCount()).toBe(3 * 4);
+});
 
-  expect(card && getComputedStyle(card).display).toBe("none");
+// Asserted before the first frame, when only the viewport can have decided: a phone builds its
+// cards and a desktop its cells straight away, without building the other form to drop it.
+it("builds only the form the viewport calls for on mount", async () => {
+  try {
+    await page.viewport(320, 640);
+    const phone = render(Harness, { width: NARROW, withCard: true });
+    expect([cardCount(), cellCount()]).toEqual([3, 0]);
+
+    phone.unmount();
+    await page.viewport(1280, 800);
+    render(Harness, { withCard: true });
+    expect([cardCount(), cellCount()]).toEqual([0, 3 * 4]);
+  } finally {
+    await page.viewport(414, 896);
+  }
+});
+
+it("follows its box across the breakpoint", async () => {
+  const { rerender } = render(Harness, { withCard: true });
+  await expect.poll(cardCount).toBe(0);
+
+  rerender({ width: NARROW, withCard: true });
+  await expect.poll(() => [cardCount(), cellCount()]).toEqual([3, 0]);
+
+  rerender({ width: "60rem", withCard: true });
+  await expect.poll(() => [cardCount(), cellCount()]).toEqual([0, 3 * 4]);
 });
 
 // daisyUI rules `.table` cells with a border-bottom that separates rows of a grid. In card form

@@ -1,5 +1,7 @@
 <script lang="ts" generics="T">
+  import { BROWSER } from "esm-env";
   import type { Snippet } from "svelte";
+  import type { Attachment } from "svelte/attachments";
   import type { ClassValue } from "svelte/elements";
   import Paginator, { type PaginatorLabels } from "../components/Paginator.svelte";
   import Select from "../components/Select.svelte";
@@ -296,6 +298,30 @@
   };
   const alignOf = (column: Column<T>) => column.align ?? (column.numeric ? "right" : "left");
 
+  /* The `@container plinth-table` breakpoint below, asked of the viewport: before the table exists
+     the viewport is the only width there is to ask. */
+  const NARROW_VIEWPORT = "(max-width: 40rem)";
+
+  /**
+   * Which of the two renderings a `card` snippet gives each row gets built. `undefined` builds both
+   * and leaves the choice to the container query, which is all the server can do with no box to
+   * measure; the browser guesses from the viewport and settles on what the stylesheet shows once
+   * the table's box is laid out, before it is painted.
+   */
+  const guessForm = () => (matchMedia(NARROW_VIEWPORT).matches ? "card" : "table");
+  let form = $state<"card" | "table" | undefined>(BROWSER ? guessForm() : undefined);
+
+  /* Observed instead of the wrapper because it has no height: building the other form resizes the
+     wrapper within the same frame, which a ResizeObserver reports as a loop error. */
+  const followForm: Attachment<HTMLElement> = (probe) => {
+    const observer = new ResizeObserver(() => {
+      const shown = getComputedStyle(probe).getPropertyValue("--plinth-table-form");
+      form = shown.trim() === "card" ? "card" : "table";
+    });
+    observer.observe(probe);
+    return () => observer.disconnect();
+  };
+
   const activate = (row: T) => onRowClick?.(row);
 
   const onRowKey = (event: KeyboardEvent, row: T) => {
@@ -310,13 +336,16 @@
 A sortable table that becomes a list of cards on a narrow screen. Columns are described once, as
 data; the rows are ordered in the browser.
 
-Which form renders is decided by a **container query on the table's own wrapper**, not by
-JavaScript. There is no resize listener and no `matchMedia`, so nothing flashes the wrong layout on
-the first paint — and because the wrapper is its own container, dropping the table into a narrow
-box renders its card form on a desktop, which is how the showcase shows both at once.
+Which form shows is decided by a **container query on the table's own wrapper**, so nothing
+flashes the wrong layout on the first paint — and because the wrapper is its own container,
+dropping the table into a narrow box renders its card form on a desktop, which is how the showcase
+shows both at once.
 
-It is one DOM either way. In card form the header row collapses into a strip of sort pills, each
-cell prints its column's label beside its value, and no row is duplicated to be hidden.
+Without a `card` snippet it is one DOM either way: in card form the header row collapses into a
+strip of sort pills and each cell prints its column's label beside its value. With one, the card
+and the cells are two renderings of a row, and only the one on screen is built. The server builds
+both and lets the container query pick, so hydration moves nothing; the browser guesses from the
+viewport, then follows the wrapper's width with a `ResizeObserver` and drops the other.
 
 Sorting is client-side and stable, so a second sort reads as a tiebreak on the first. Missing
 values sort last in both directions. `sort` is bindable: pass a value for an initial order, bind
@@ -418,6 +447,7 @@ different component.
 {/if}
 
 <div class="plinth-table-wrap" class:plinth-refreshing={loading && !failed && visible.length > 0}>
+  <div class="plinth-form-probe" aria-hidden="true" {@attach followForm}></div>
   {#if loading && !failed}
     <div class="plinth-table-progress" role="progressbar" aria-label={loadingLabel}></div>
   {/if}
@@ -539,25 +569,27 @@ different component.
             onclick={onRowClick ? () => activate(row) : undefined}
             onkeydown={onRowClick ? (event) => onRowKey(event, row) : undefined}
           >
-            {#if card}
+            {#if card && form !== "table"}
               <td class="plinth-card" colspan={shown.length}>{@render card(row, index)}</td>
             {/if}
-            {#each shown as column (column.key)}
-              {@const width = columnWidth(column, columnState)}
-              <td
-                data-label={column.label}
-                data-align={alignOf(column)}
-                class={["plinth-cell", column.numeric && "tabular-nums", column.class]}
-              >
-                {#if width !== undefined}
-                  <div class="plinth-fit" style:--plinth-column-width="{width}px">
+            {#if !card || form !== "card"}
+              {#each shown as column (column.key)}
+                {@const width = columnWidth(column, columnState)}
+                <td
+                  data-label={column.label}
+                  data-align={alignOf(column)}
+                  class={["plinth-cell", column.numeric && "tabular-nums", column.class]}
+                >
+                  {#if width !== undefined}
+                    <div class="plinth-fit" style:--plinth-column-width="{width}px">
+                      {@render cellBody(column, row, index)}
+                    </div>
+                  {:else}
                     {@render cellBody(column, row, index)}
-                  </div>
-                {:else}
-                  {@render cellBody(column, row, index)}
-                {/if}
-              </td>
-            {/each}
+                  {/if}
+                </td>
+              {/each}
+            {/if}
           </tr>
         {/each}
       {/if}
@@ -770,6 +802,10 @@ different component.
     text-align: center;
   }
 
+  .plinth-form-probe {
+    --plinth-table-form: table;
+  }
+
   .plinth-card {
     display: none;
   }
@@ -779,6 +815,10 @@ different component.
   }
 
   @container plinth-table (max-width: 40rem) {
+    .plinth-form-probe {
+      --plinth-table-form: card;
+    }
+
     /* Widths are a table-form arrangement. A card has no columns to size, so the dragged widths
        step aside here and come back when the box widens again. */
     .plinth-table.plinth-sized {
