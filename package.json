@@ -56,6 +56,7 @@
       "svelte": "./dist/theme/index.js"
     },
     "./theme.css": "./dist/theme/theme.css",
+    "./fonts/*": "./dist/theme/fonts/*",
     "./attachments": {
       "types": "./dist/attachments/index.d.ts",
       "svelte": "./dist/attachments/index.js"

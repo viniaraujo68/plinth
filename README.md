@@ -37,7 +37,7 @@ The app owns its CSS chain. A SvelteKit app with its entry stylesheet at `src/ro
 
 ```css
 /* The theme first: it is plain unlayered CSS, so it outranks everything daisyUI emits into a
-   cascade layer, and its `@import url(...)` for the fonts has to reach the top of the bundle. */
+   cascade layer. */
 @import "@viniaraujo68/plinth/theme.css";
 
 /* Tailwind only scans this project's own files. The library's classes live in a package it never
@@ -56,6 +56,22 @@ Then import it once, from the root layout: `import "./layout.css";`.
 If the library is linked rather than installed (`npm link`, a workspace, a `file:` dependency),
 `@source` has to point at wherever the real `dist` ended up — a symlinked path is not scanned
 through.
+
+The theme brings its own fonts. Instrument Sans and JetBrains Mono ship inside the package as
+variable `woff2` files, and the bundler emits them with the app's own assets, so no page asks a
+third party for them. Until they load, the text is set in a local font sized to the same metrics,
+so the swap does not move a line. A page that wants the font on its first paint preloads it; Vite
+gives the import the same hashed URL the stylesheet asks for:
+
+```svelte
+<script>
+  import sans from "@viniaraujo68/plinth/fonts/instrument-sans-latin-wght-normal.woff2?url";
+</script>
+
+<svelte:head>
+  <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin="anonymous" />
+</svelte:head>
+```
 
 ### 2. The Vite build target
 
@@ -286,6 +302,7 @@ never rethrows, so an `{:catch error}` branch that renders it is safe on the ser
 | `@viniaraujo68/plinth`             | `AsyncAction`, the error reporter, `LIBRARY_VERSION`                                                         |
 | `@viniaraujo68/plinth/theme`       | `ThemeContext`, `ThemeController`, `ThemeToggle`, the cookie helpers, `createCssColorReader`                 |
 | `@viniaraujo68/plinth/theme.css`   | The stylesheet the tokens are declared in                                                                    |
+| `@viniaraujo68/plinth/fonts/*`     | The `woff2` files the stylesheet loads, for a preload                                                        |
 | `@viniaraujo68/plinth/attachments` | The `tooltip` attachment, usable on any tag, and `sortable`, which reorders a list from its drag handles     |
 | `@viniaraujo68/plinth/components`  | The primitives, the `DateRange` and option-matching helpers                                                  |
 | `@viniaraujo68/plinth/confirm`     | `confirm`, `Confirmer`, the challenge helpers                                                                |
@@ -540,4 +557,5 @@ gates on check, lint and unit tests before `npm publish`.
 
 ## License
 
-MIT
+MIT. The bundled fonts, Instrument Sans and JetBrains Mono, are under the SIL Open Font
+License 1.1; their licences ship beside them in `dist/theme/fonts`.
