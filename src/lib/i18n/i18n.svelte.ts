@@ -25,7 +25,29 @@ export interface I18nOptions<L extends string> {
   unmatched?: L;
   /** Where the reader's pick is remembered across visits. `null` remembers nothing. */
   storageKey?: string | null;
+  /**
+   * Also keep the current locale in the {@link LOCALE_COOKIE} cookie, the one store a server can
+   * read, so it can render the page in the reader's language. Off by default.
+   */
+  cookie?: boolean;
+  /**
+   * On the server, the locale of the request being rendered. The instance is shared by every
+   * request, so it cannot hold one itself: the app answers per request, typically from an
+   * `AsyncLocalStorage` its `handle` hook fills from {@link LOCALE_COOKIE} and `Accept-Language`.
+   * Not called in the browser. A locale not on offer, or no answer, renders `fallback`.
+   */
+  serverLocale?: () => L | null | undefined;
 }
+
+/**
+ * Name of the cookie the browser keeps the locale in when {@link I18nOptions.cookie} is on. A
+ * cookie because it is the only client-side store a server can read.
+ */
+export const LOCALE_COOKIE = "locale";
+
+/** The `document.cookie` assignment that remembers `locale` for a year, site-wide. */
+export const localeCookie = (locale: string): string =>
+  `${LOCALE_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax`;
 
 /**
  * The locale an app is shown in, and the `t()` that reads from it.
@@ -33,14 +55,22 @@ export interface I18nOptions<L extends string> {
  * Build one per app, at module level, and import it wherever text is rendered: `locale` is
  * `$state`, so every `t()` read in a template or a `$derived` re-renders when it changes.
  *
- * On the server the instance is shared by every request the process handles and there is no
- * per-request place to keep a reader's language, so it renders the fallback locale and refuses to
- * switch — a switch there would leak one visitor's language into the next one's page. The browser
- * corrects the text during hydration, from the remembered pick or the browser's languages.
+ * On the server the instance is shared by every request the process handles, so it refuses to
+ * switch — a switch there would leak one visitor's language into the next one's page. It renders
+ * what {@link I18nOptions.serverLocale} answers for the request, or the fallback locale; the
+ * browser corrects the text during hydration when the two disagree.
  */
 export class I18n<L extends string> {
+  #locale: L = $state() as L;
+
   /** The current locale. Switch it with {@link I18n.setLocale}, which also remembers the pick. */
-  locale: L = $state() as L;
+  get locale(): L {
+    return typeof window === "undefined" ? this.#requestLocale() : this.#locale;
+  }
+
+  set locale(locale: L) {
+    this.#locale = locale;
+  }
 
   /** Every locale on offer, in the order the dictionaries were declared. */
   readonly locales: readonly L[];
@@ -49,15 +79,28 @@ export class I18n<L extends string> {
   readonly #tags: Readonly<Record<L, string>>;
   readonly #fallback: L;
   readonly #storageKey: string | null;
+  readonly #cookie: boolean;
+  readonly #serverLocale: (() => L | null | undefined) | undefined;
 
-  constructor({ dictionaries, tags, fallback, unmatched, storageKey = null }: I18nOptions<L>) {
+  constructor({
+    dictionaries,
+    tags,
+    fallback,
+    unmatched,
+    storageKey = null,
+    cookie = false,
+    serverLocale,
+  }: I18nOptions<L>) {
     this.#dictionaries = dictionaries;
     this.#tags = tags;
     this.#fallback = fallback;
     this.#storageKey = storageKey;
+    this.#cookie = cookie;
+    this.#serverLocale = serverLocale;
     this.locales = Object.keys(dictionaries) as L[];
-    this.locale = this.#initial(unmatched ?? fallback);
+    this.#locale = this.#initial(unmatched ?? fallback);
     this.#applyLang();
+    this.#writeCookie();
   }
 
   /** The BCP 47 tag of the current locale, for `Intl` formatters and `toLocaleDateString`. */
@@ -73,8 +116,8 @@ export class I18n<L extends string> {
    * An arrow property rather than a method, so `const { t } = i18n` keeps working.
    */
   t = (key: string, params?: TranslationParams): string => {
-    const phrase =
-      this.#dictionaries[this.locale]?.[key] ?? this.#dictionaries[this.#fallback]?.[key];
+    const locale = this.locale;
+    const phrase = this.#dictionaries[locale]?.[key] ?? this.#dictionaries[this.#fallback]?.[key];
     return phrase === undefined ? key : interpolate(pickPhrase(phrase, params), params);
   };
 
@@ -86,14 +129,20 @@ export class I18n<L extends string> {
   /** Switches to `locale` and remembers it. Ignored on the server and for a locale not on offer. */
   setLocale = (locale: L): void => {
     if (typeof window === "undefined" || !this.locales.includes(locale)) return;
-    this.locale = locale;
+    this.#locale = locale;
     this.#remember(locale);
     this.#applyLang();
+    this.#writeCookie();
   };
+
+  #requestLocale(): L {
+    const asked = this.#serverLocale?.();
+    return asked && this.locales.includes(asked) ? asked : this.#fallback;
+  }
 
   #initial(unmatched: L): L {
     if (typeof window === "undefined") return this.#fallback;
-    const saved = this.#remembered();
+    const saved = this.#remembered() ?? this.#cookieLocale();
     if (saved) return saved;
     const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
     return matchLocale(languages.filter(Boolean), this.#tags) ?? unmatched;
@@ -108,6 +157,17 @@ export class I18n<L extends string> {
       // Storage blocked: fall through to the browser's languages.
       return null;
     }
+  }
+
+  #cookieLocale(): L | null {
+    if (!this.#cookie) return null;
+    const saved = new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE}=([\\w-]+)`).exec(document.cookie)?.[1];
+    return saved && this.locales.includes(saved as L) ? (saved as L) : null;
+  }
+
+  #writeCookie() {
+    if (this.#cookie && typeof document !== "undefined")
+      document.cookie = localeCookie(this.#locale);
   }
 
   #remember(locale: L) {

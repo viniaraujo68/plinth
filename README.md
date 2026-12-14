@@ -469,9 +469,30 @@ takes `one`, everything else, zero included, takes `other`, which is not what CL
 Portuguese and is what its readers expect. A key missing from the current dictionary is read from the
 fallback one. The first visit starts on the browser's language, matched by language when the region
 differs, or on `unmatched` when nothing matches; a later one starts on the pick
-**`LocaleToggle`** remembered. Switching relabels `<html lang>` too. The server renders the fallback
-locale and never switches — the instance is shared by every request — and the browser corrects the
-text during hydration.
+**`LocaleToggle`** remembered. Switching relabels `<html lang>` too. The server never switches —
+the instance is shared by every request — so it renders what `serverLocale` answers for the request
+being rendered, or the fallback locale. With `cookie: true` the browser keeps the current locale in
+the `LOCALE_COOKIE` cookie, which the server can read; `parseAcceptLanguage` and `matchLocale` turn
+the request's header into a locale for a first visit:
+
+```js
+// hooks.server.js
+import { AsyncLocalStorage } from "node:async_hooks";
+import { LOCALE_COOKIE, matchLocale, parseAcceptLanguage } from "@viniaraujo68/plinth/i18n";
+
+const requestLocale = (globalThis.requestLocale = new AsyncLocalStorage());
+
+export const handle = ({ event, resolve }) => {
+  const locale =
+    event.cookies.get(LOCALE_COOKIE) ??
+    matchLocale(parseAcceptLanguage(event.request.headers.get("accept-language")), TAGS);
+  return requestLocale.run(locale, () => resolve(event));
+};
+```
+
+`serverLocale: () => globalThis.requestLocale?.getStore()` then renders each page in its reader's
+language, and the browser has nothing to correct. The store hangs off `globalThis` because the module
+that builds the `I18n` also runs in the browser, so it cannot import server code.
 
 ## URL state
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
-import { createI18n } from "./i18n.svelte.js";
+import { createI18n, LOCALE_COOKIE } from "./i18n.svelte.js";
 import Harness from "./I18nHarness.spec.svelte";
 
 const STORAGE_KEY = "plinth-test:locale";
@@ -16,7 +16,9 @@ const en = {
   days: { one: "{count} day", other: "{count} days" },
 };
 
-const make = (options: { unmatched?: "pt" | "en"; storageKey?: string | null } = {}) =>
+const make = (
+  options: { unmatched?: "pt" | "en"; storageKey?: string | null; cookie?: boolean } = {},
+) =>
   createI18n({
     dictionaries: { pt, en },
     tags: { pt: "pt-BR", en: "en-US" },
@@ -28,8 +30,12 @@ const make = (options: { unmatched?: "pt" | "en"; storageKey?: string | null } =
 const browserLanguages = (languages: string[]) =>
   vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
 
+const cookieLocale = () =>
+  new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE}=([\\w-]+)`).exec(document.cookie)?.[1];
+
 beforeEach(() => {
   localStorage.removeItem(STORAGE_KEY);
+  document.cookie = `${LOCALE_COOKIE}=; path=/; max-age=0`;
 });
 
 afterEach(() => {
@@ -138,4 +144,29 @@ it("re-renders every translated text when the toggle switches the locale", async
   await expect
     .element(page.getByRole("group", { name: "Idioma" }).getByRole("button", { name: "EN" }))
     .toHaveAttribute("aria-pressed", "true");
+});
+
+it("keeps the current locale in the cookie when asked, so the server can render it", () => {
+  browserLanguages(["en-US"]);
+  const i18n = make({ cookie: true });
+
+  expect(cookieLocale()).toBe("en");
+
+  i18n.setLocale("pt");
+
+  expect(cookieLocale()).toBe("pt");
+});
+
+it("starts on the cookie's locale when storage holds no pick", () => {
+  browserLanguages(["pt-BR"]);
+  document.cookie = `${LOCALE_COOKIE}=en; path=/`;
+
+  expect(make({ cookie: true, storageKey: null }).locale).toBe("en");
+});
+
+it("writes no cookie unless asked", () => {
+  browserLanguages(["en-US"]);
+  make();
+
+  expect(cookieLocale()).toBeUndefined();
 });

@@ -53,3 +53,19 @@ export const matchLocale = <L extends string>(
   }
   return null;
 };
+
+/**
+ * The languages an `Accept-Language` header asks for, most preferred first, ready for
+ * {@link matchLocale} on the server. Entries with `q=0` and the `*` wildcard are dropped.
+ */
+export const parseAcceptLanguage = (header: string | null | undefined): string[] =>
+  (header ?? "")
+    .split(",")
+    .map((part, index) => {
+      const [tag, ...options] = part.trim().split(";");
+      const q = options.map((option) => /^\s*q=([\d.]+)\s*$/.exec(option)?.[1]).find(Boolean);
+      return { tag: tag.trim(), q: q === undefined ? 1 : Number(q), index };
+    })
+    .filter(({ tag, q }) => tag && tag !== "*" && q > 0)
+    .sort((a, b) => b.q - a.q || a.index - b.index)
+    .map(({ tag }) => tag);

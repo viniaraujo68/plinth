@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interpolate, matchLocale, pickPhrase } from "./translate.js";
+import { interpolate, matchLocale, parseAcceptLanguage, pickPhrase } from "./translate.js";
 
 describe("pickPhrase", () => {
   const days = { one: "{count} dia", other: "{count} dias" };
@@ -57,5 +57,21 @@ describe("matchLocale", () => {
   it("returns null when nothing matches", () => {
     expect(matchLocale(["fr-FR", "de"], tags)).toBeNull();
     expect(matchLocale([], tags)).toBeNull();
+  });
+});
+
+describe("parseAcceptLanguage", () => {
+  it("orders the languages by weight, keeping the header's order on a tie", () => {
+    expect(parseAcceptLanguage("pt;q=0.5, en-US, en;q=0.9, es;q=0.5")).toEqual([
+      "en-US",
+      "en",
+      "pt",
+      "es",
+    ]);
+  });
+
+  it("drops refused languages and the wildcard, and reads a missing header as none", () => {
+    expect(parseAcceptLanguage("en;q=0, *;q=0.1, pt-BR")).toEqual(["pt-BR"]);
+    expect(parseAcceptLanguage(undefined)).toEqual([]);
   });
 });
