@@ -308,18 +308,37 @@
    * measure; the browser guesses from the viewport and settles on what the stylesheet shows once
    * the table's box is laid out, before it is painted.
    */
-  const guessForm = () => (matchMedia(NARROW_VIEWPORT).matches ? "card" : "table");
-  let form = $state<"card" | "table" | undefined>(BROWSER ? guessForm() : undefined);
+  const guessForm = () => {
+    if (!BROWSER || !card || typeof matchMedia !== "function") return undefined;
+    return matchMedia(NARROW_VIEWPORT).matches ? "card" : "table";
+  };
+  let form = $state<"card" | "table" | undefined>(guessForm());
 
   /* Observed instead of the wrapper because it has no height: building the other form resizes the
-     wrapper within the same frame, which a ResizeObserver reports as a loop error. */
+     wrapper within the same frame, which a ResizeObserver reports as a loop error. Only the first
+     answer is applied at once, to fix a wrong guess before the first paint; a later flip waits a
+     frame, because the page scrollbar it can add or remove narrows the probe within the same one. */
   const followForm: Attachment<HTMLElement> = (probe) => {
-    const observer = new ResizeObserver(() => {
+    let settled = false;
+    let frame = 0;
+    const read = () => {
       const shown = getComputedStyle(probe).getPropertyValue("--plinth-table-form");
       form = shown.trim() === "card" ? "card" : "table";
+    };
+    const observer = new ResizeObserver(() => {
+      if (!settled) {
+        settled = true;
+        read();
+        return;
+      }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(read);
     });
     observer.observe(probe);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   };
 
   const activate = (row: T) => onRowClick?.(row);
@@ -344,8 +363,10 @@ shows both at once.
 Without a `card` snippet it is one DOM either way: in card form the header row collapses into a
 strip of sort pills and each cell prints its column's label beside its value. With one, the card
 and the cells are two renderings of a row, and only the one on screen is built. The server builds
-both and lets the container query pick, so hydration moves nothing; the browser guesses from the
-viewport, then follows the wrapper's width with a `ResizeObserver` and drops the other.
+both and lets the container query pick; the browser guesses from the viewport, drops the other
+form while hydrating, then follows the wrapper's width with a `ResizeObserver`. Switching forms
+unmounts the snippets of the form that leaves, so state kept only inside them, such as an
+uncontrolled input, does not survive the switch.
 
 Sorting is client-side and stable, so a second sort reads as a tiebreak on the first. Missing
 values sort last in both directions. `sort` is bindable: pass a value for an initial order, bind
@@ -447,7 +468,9 @@ different component.
 {/if}
 
 <div class="plinth-table-wrap" class:plinth-refreshing={loading && !failed && visible.length > 0}>
-  <div class="plinth-form-probe" aria-hidden="true" {@attach followForm}></div>
+  {#if card}
+    <div class="plinth-form-probe" aria-hidden="true" {@attach followForm}></div>
+  {/if}
   {#if loading && !failed}
     <div class="plinth-table-progress" role="progressbar" aria-label={loadingLabel}></div>
   {/if}
