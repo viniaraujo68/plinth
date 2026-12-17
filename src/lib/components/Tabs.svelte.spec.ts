@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import Harness from "./TabsHarness.spec.svelte";
@@ -93,4 +93,92 @@ it("drops the fade once the row fits", async () => {
 
   const strip = page.getByRole("tablist").element() as HTMLElement;
   await expect.poll(() => strip.parentElement?.classList.contains("fade")).toBe(false);
+});
+
+const HREFS = {
+  matchdays: "?tab=matchdays",
+  ranking: "?tab=ranking",
+  players: "?tab=players",
+};
+
+// Records whether a click on a link tab reached the window un-prevented — the browser would have
+// followed it — and then prevents it, so no test ever navigates the page it runs in or opens a tab.
+const watchNavigation = () => {
+  const followed: string[] = [];
+  const onclick = (event: MouseEvent) => {
+    const link = (event.target as Element).closest("a[href]");
+    if (!link) return;
+    if (!event.defaultPrevented) followed.push(link.getAttribute("href") ?? "");
+    event.preventDefault();
+  };
+  window.addEventListener("click", onclick);
+  onTestFinished(() => window.removeEventListener("click", onclick));
+  return followed;
+};
+
+const dispatchClick = (target: Element, init: MouseEventInit = {}) => {
+  const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
+  target.dispatchEvent(event);
+  return event;
+};
+
+it("renders tabs with an href as links, and the rest as buttons in the same row", async () => {
+  render(Harness, { hrefs: HREFS });
+
+  await expect.element(tab("Players")).toHaveAttribute("href", "?tab=players");
+  expect(tab("Players").element().tagName).toBe("A");
+  expect(tab("Group stats").element().tagName).toBe("BUTTON");
+  await expect.element(tab("Group stats")).toHaveAttribute("type", "button");
+  await expect.element(tab("Group stats")).not.toHaveAttribute("href");
+  await expect.element(tab("Ranking")).toHaveAttribute("aria-selected", "true");
+  await expect.element(tab("Ranking")).toHaveAttribute("tabindex", "0");
+  await expect.element(tab("Players")).toHaveAttribute("tabindex", "-1");
+  await expect.element(tab("Players")).toHaveAttribute("aria-controls", "panel");
+  await expect.element(tab("Players")).toHaveAttribute("id", "tab-players");
+});
+
+it("selects a link tab on a plain click and reports it once, without following the link", async () => {
+  const onchange = vi.fn();
+  render(Harness, { hrefs: HREFS, onchange });
+  const followed = watchNavigation();
+
+  const event = dispatchClick(tab("Players").element());
+
+  expect(event.defaultPrevented).toBe(true);
+  expect(followed).toEqual([]);
+  expect(onchange).toHaveBeenCalledExactlyOnceWith("players");
+  await expect.element(tab("Players")).toHaveAttribute("aria-selected", "true");
+});
+
+it.each(["ctrlKey", "metaKey", "shiftKey", "altKey"] as const)(
+  "leaves a link tab to the browser on a click with %s held",
+  async (modifier) => {
+    const onchange = vi.fn();
+    render(Harness, { hrefs: HREFS, onchange });
+    const followed = watchNavigation();
+
+    await expect.element(tab("Players")).toHaveAttribute("href", "?tab=players");
+    dispatchClick(tab("Players").element(), { [modifier]: true });
+
+    expect(followed).toEqual(["?tab=players"]);
+    expect(onchange).not.toHaveBeenCalled();
+    await expect.element(tab("Ranking")).toHaveAttribute("aria-selected", "true");
+  },
+);
+
+it.each([
+  ["Enter", "{Enter}"],
+  ["Space", " "],
+])("selects a focused link tab with %s, without following the link", async (_, key) => {
+  const onchange = vi.fn();
+  render(Harness, { hrefs: HREFS, onchange });
+  const followed = watchNavigation();
+
+  await expect.element(tab("Players")).toHaveAttribute("href", "?tab=players");
+  (tab("Players").element() as HTMLElement).focus();
+  await userEvent.keyboard(key);
+
+  await expect.element(tab("Players")).toHaveAttribute("aria-selected", "true");
+  expect(onchange).toHaveBeenCalledExactlyOnceWith("players");
+  expect(followed).toEqual([]);
 });
