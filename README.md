@@ -330,7 +330,10 @@ is what `Avatar` draws.
 Home and End move the selection and the selection follows the focus. It scrolls sideways on a phone
 instead of wrapping, fading at the edge while tabs are hidden past it. `value` is bindable; a page
 that keeps its section in the URL passes it in and navigates on `onchange`, and `idPrefix` makes the
-tab ids predictable so the panel can name its tab through `aria-labelledby`.
+tab ids predictable so the panel can name its tab through `aria-labelledby`. Give a tab an `href`
+and it renders as a link, so Ctrl/Cmd-click and middle-click open that section in a new browser tab;
+a plain click, Enter or Space still only selects and reports through `onchange`, and tabs without
+one stay buttons, in the same row if need be.
 
 `DateRangePicker` picks a from/to pair from presets or two typed fields. By default it is a window
 of instants — presets are durations back from now ("24h"), the fields are local date-times and the

@@ -74,6 +74,29 @@
     document.getElementById(tabId(id))?.focus();
   };
 
+  const modified = (event: MouseEvent | KeyboardEvent) =>
+    event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+
+  // A link tab only selects on a plain primary click, like a button tab. A modified click is the
+  // browser's to handle — a new tab or window on the href — and so is a middle click, which
+  // arrives as `auxclick` and never reaches this handler.
+  const onlinkclick = (event: MouseEvent, id: Id) => {
+    if (event.button !== 0 || modified(event)) return;
+    event.preventDefault();
+    select(id);
+  };
+
+  // A tab is activated by Enter and Space alike. A link follows itself on Enter and ignores
+  // Space, so both are taken over here; with a modifier held, Enter is left to open the href.
+  const onlinkkeydown = (event: KeyboardEvent, id: Id) => {
+    if ((event.key === "Enter" || event.key === " ") && !modified(event)) {
+      event.preventDefault();
+      select(id);
+      return;
+    }
+    void onkeydown(event);
+  };
+
   let strip = $state<HTMLElement>();
   let overflowing = $state(false);
 
@@ -101,6 +124,11 @@ right edge it fades out there — at phone width, the fade is the only hint that
 The selection is the caller's: bind `value`, or pass it in and act on `onchange` — a page that
 keeps its tab in the URL navigates there, and the tab moves when the URL does.
 
+Such a page can also give each tab an `href`, and the tab is then a link: Ctrl/Cmd-click and
+middle-click open that section in a new browser tab. A plain click, Enter or Space still only
+selects and reports through `onchange`, as on a tab without one, so the caller navigates either way.
+Tabs with and without an `href` can share a row.
+
 ```svelte
 <Tabs
   bind:value={tab}
@@ -125,19 +153,39 @@ keeps its tab in the URL navigates there, and the tab moves when the URL does.
     onscroll={measure}
   >
     {#each tabs as tab (tab.id)}
-      <button
-        type="button"
-        class="tab"
-        role="tab"
-        id={tabId(tab.id)}
-        aria-selected={tab.id === value}
-        aria-controls={controls}
-        tabindex={tab.id === value ? 0 : -1}
-        onclick={() => select(tab.id)}
-        {onkeydown}
-      >
-        {tab.label}
-      </button>
+      {#if tab.href}
+        <!-- The href is resolved by the app, which is the side that knows its routes and its base
+             path; the library only renders what it was handed. -->
+        <!-- eslint-disable svelte/no-navigation-without-resolve -->
+        <a
+          href={tab.href}
+          class="tab"
+          role="tab"
+          id={tabId(tab.id)}
+          aria-selected={tab.id === value}
+          aria-controls={controls}
+          tabindex={tab.id === value ? 0 : -1}
+          onclick={(event) => onlinkclick(event, tab.id)}
+          onkeydown={(event) => onlinkkeydown(event, tab.id)}
+        >
+          {tab.label}
+        </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
+      {:else}
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id={tabId(tab.id)}
+          aria-selected={tab.id === value}
+          aria-controls={controls}
+          tabindex={tab.id === value ? 0 : -1}
+          onclick={() => select(tab.id)}
+          {onkeydown}
+        >
+          {tab.label}
+        </button>
+      {/if}
     {/each}
   </div>
 </div>
