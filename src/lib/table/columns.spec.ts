@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canHideColumn,
-  columnWidth,
-  DEFAULT_MIN_WIDTH,
   emptyColumnState,
   isColumnStateEmpty,
   isColumnVisible,
@@ -121,17 +119,6 @@ describe("widths", () => {
     const sized = setColumnWidth(undefined, "year", 140.6);
     expect(sized.widths).toEqual({ year: 141 });
     expect(setColumnWidth(sized, "year", null).widths).toEqual({});
-  });
-
-  it("never reports a width below the column's minimum", () => {
-    const narrow = state({ widths: { notes: 30, year: 10 } });
-    expect(columnWidth(COLUMNS[3], narrow)).toBe(120);
-    expect(columnWidth(COLUMNS[1], narrow)).toBe(DEFAULT_MIN_WIDTH);
-  });
-
-  it("ignores a stored width for a column that is not resizable", () => {
-    const fixed: Column<Row> = { key: "year", label: "Year", resizable: false };
-    expect(columnWidth(fixed, state({ widths: { year: 200 } }))).toBeUndefined();
   });
 });
 

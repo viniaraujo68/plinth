@@ -439,20 +439,35 @@ it("resizes a column from the keyboard and hands it back on Home", async () => {
   const fit = () => headerElement("Year")?.querySelector<HTMLElement>(".plinth-fit");
   expect(fit()).not.toBeNull();
   const widened = fit()!.getBoundingClientRect().width;
-  expect(document.querySelector("table")?.classList.contains("plinth-sized")).toBe(true);
 
   await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
   expect(fit()!.getBoundingClientRect().width).toBeLessThan(widened);
 
   await userEvent.keyboard("{Home}");
   expect(fit()).toBeNull();
-  expect(columnState()).toContain('"widths":{}');
+  expect(columnState()).not.toContain('"year":');
+});
+
+it("leaves every other column where it was when one is resized", async () => {
+  render(Harness, { resizable: true });
+  document.querySelector("table")!.style.width = "100%";
+  const widthOf = (label: string) => headerElement(label)!.getBoundingClientRect().width;
+  const others = () => ["Language", "Typing", "Actions"].map(widthOf);
+  const before = others();
+  const year = widthOf("Year");
+
+  (page.getByRole("separator", { name: "Resize Year" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+  await expect.poll(() => Math.abs(widthOf("Year") - year - 64)).toBeLessThan(1);
+  expect(others()).toEqual(before);
 });
 
 it("never resizes a column below its minimum", async () => {
   render(Harness, { resizable: true });
   (page.getByRole("separator", { name: "Resize Year" }).element() as HTMLElement).focus();
 
+  await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
   for (let step = 0; step < 20; step++) await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
 
   expect(columnState()).toContain('"year":60');

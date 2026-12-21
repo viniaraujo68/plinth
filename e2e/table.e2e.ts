@@ -174,6 +174,8 @@ test.describe("a table the reader arranges", () => {
     // `page.mouse` works in viewport coordinates and never scrolls on its own.
     await handle.scrollIntoViewIfNeeded();
     const before = (await header.boundingBox())?.width ?? 0;
+    const peak = page.locator(`${arranged} th`, { hasText: "Peak" });
+    const peakBefore = (await peak.boundingBox())?.width;
     const box = await handle.boundingBox();
     if (!box) throw new Error("the resize handle is not on screen");
 
@@ -183,7 +185,8 @@ test.describe("a table the reader arranges", () => {
     await page.mouse.up();
 
     const after = (await header.boundingBox())?.width ?? 0;
-    expect(after).toBeGreaterThan(before + 100);
+    expect(Math.abs(after - before - 120)).toBeLessThan(1);
+    expect((await peak.boundingBox())?.width).toBe(peakBefore);
 
     await handle.dblclick();
     await expect.poll(async () => (await header.boundingBox())?.width ?? 0).toBeLessThan(after);
