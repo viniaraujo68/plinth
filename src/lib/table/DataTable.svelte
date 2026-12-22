@@ -209,6 +209,7 @@
   const sized = $derived(shown.some((column) => columnWidth(column, columnState) !== undefined));
   const span = $derived(shown.length + (sized ? 1 : 0));
   let resizing = $state<string | undefined>();
+  let table = $state<HTMLTableElement>();
   const hasBar = $derived(toolbar !== undefined || columnsLabel !== undefined || showFilterBar);
 
   let restored = $state(false);
@@ -242,8 +243,8 @@
      columns. The first resize takes that layout as it stands and writes it down as widths, so the
      one column the reader is moving is the only thing that moves — left to the browser, every
      other column would fall back to its content the moment one of them had a width. */
-  const pinColumns = (table: HTMLTableElement) => {
-    if (sized) return;
+  const pinColumns = () => {
+    if (sized || !table) return;
     const headers = table.querySelectorAll<HTMLElement>("thead th");
     columnState = pinColumnWidths(
       columnState,
@@ -268,8 +269,7 @@
     if (event.button !== 0) return;
     const handle = event.currentTarget as HTMLElement;
     const header = handle.closest("th");
-    const table = handle.closest("table");
-    if (!header || !table) return;
+    if (!header) return;
     event.preventDefault();
 
     const origin = event.clientX;
@@ -283,7 +283,7 @@
 
     const onMove = (move: PointerEvent) => {
       resizing = column.key;
-      pinColumns(table);
+      pinColumns();
       resizeTo(column, start + move.clientX - origin, start);
     };
     const onEnd = () => {
@@ -302,8 +302,7 @@
 
   const onResizeKey = (event: KeyboardEvent, column: Column<T>) => {
     const header = (event.currentTarget as HTMLElement).closest("th");
-    const table = header?.closest("table");
-    if (!header || !table) return;
+    if (!header) return;
     const step = event.shiftKey ? RESIZE_STEP_LARGE : RESIZE_STEP;
     const current = columnWidth(column, columnState) ?? contentWidth(header);
     const steps: Record<string, number | null> = {
@@ -313,15 +312,13 @@
     };
     if (!(event.key in steps)) return;
 
-    pinColumns(table);
+    pinColumns();
     resizeTo(column, steps[event.key], current);
     event.preventDefault();
   };
 
-  const fitToContent = (event: MouseEvent, column: Column<T>) => {
-    const table = (event.currentTarget as HTMLElement).closest("table");
-    if (!table) return;
-    pinColumns(table);
+  const fitToContent = (column: Column<T>) => {
+    pinColumns();
     resizeTo(column, null);
   };
 
@@ -545,6 +542,7 @@ different component.
     </div>
   {/if}
   <table
+    bind:this={table}
     class={["plinth-table table", className]}
     class:has-card={card !== undefined}
     class:plinth-menu-sorted={sortMenuLabel !== undefined}
@@ -596,7 +594,7 @@ different component.
                 aria-valuemin={minWidthOf(column)}
                 tabindex="0"
                 onpointerdown={(event) => startResize(event, column)}
-                ondblclick={(event) => fitToContent(event, column)}
+                ondblclick={() => fitToContent(column)}
                 onkeydown={(event) => onResizeKey(event, column)}
               ></span>
             {/if}
