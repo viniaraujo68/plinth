@@ -134,9 +134,9 @@ export type FilterNode = FilterRule | FilterGroup;
 
 /**
  * The part of a table the reader arranges: which columns show, in what order, and how wide they
- * are once one has been resized. Everything is an override of what the columns declare, so a table whose
- * columns change — one added by a later release, one that only exists for some data — reads an old
- * state without losing its own defaults, and an empty state means "as declared".
+ * are once one has been resized. Everything is an override of what the columns declare, so a table
+ * whose columns change — one added by a later release, one that only exists for some data — reads
+ * an old state without losing its own defaults, and an empty state means "as declared".
  */
 export interface ColumnState {
   /**
