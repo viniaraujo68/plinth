@@ -12,7 +12,9 @@
   import {
     columnWidth,
     isColumnResizable,
+    releaseColumnWidths,
     minWidthOf,
+    pinColumnWidths,
     readColumnState,
     setColumnWidth,
     visibleColumns,
@@ -93,8 +95,11 @@
     storageKey?: string | null;
     /**
      * Lets the reader drag a header's right edge to resize its column, double-click the edge to
-     * hand the column back to its content, or focus the edge and use the arrow keys. Columns opt
-     * out one by one with `resizable: false`; widths only apply to the table form, never to cards.
+     * hand the column back to its content, or focus the edge and use the arrow keys. Only the
+     * column being resized changes: the first resize pins every other column at the width it has
+     * on screen, and from then on the rest of the table slides, scrolling inside its box when the
+     * columns outgrow it. Columns opt out one by one with `resizable: false`; widths only apply
+     * to the table form, never to cards.
      */
     resizable?: boolean;
     /**
@@ -203,6 +208,9 @@
 
   const shown = $derived(visibleColumns(columns, columnState));
   const sized = $derived(shown.some((column) => columnWidth(column, columnState) !== undefined));
+  const span = $derived(shown.length + (sized ? 1 : 0));
+  let resizing = $state<string | undefined>();
+  let table = $state<HTMLTableElement>();
   const hasBar = $derived(toolbar !== undefined || columnsLabel !== undefined || showFilterBar);
 
   let restored = $state(false);
@@ -219,18 +227,47 @@
     writeColumnState(storageKey, columnState);
   });
 
-  /** The box a width applies to: the header's content, not its padding. */
+  /**
+   * The box a width applies to: the header's content, not its padding. To the fraction of a pixel
+   * the browser laid it out at, so pinning a column at this width does not move it.
+   */
   const contentWidth = (header: HTMLElement) => {
     const style = getComputedStyle(header);
-    return header.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const around = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"] as const;
+    return around.reduce(
+      (width, side) => width - parseFloat(style[side]),
+      header.getBoundingClientRect().width,
+    );
   };
 
-  const resizeTo = (column: Column<T>, width: number | null) => {
-    columnState = setColumnWidth(
+  /* A table nobody resized yet is laid out by the browser, which shares the box between the
+     columns. The first resize takes that layout as it stands and writes it down as widths, so the
+     one column the reader is moving is the only thing that moves — left to the browser, every
+     other column would fall back to its content the moment one of them had a width. A header
+     that is not rendered, as one a responsive class hides, has no layout to write down. */
+  const pinColumns = () => {
+    if (sized || !table) return;
+    const headers = table.querySelectorAll<HTMLElement>("thead th");
+    columnState = pinColumnWidths(
+      columnState,
+      Object.fromEntries(
+        shown.flatMap((column, index) => {
+          const header = headers[index];
+          return header.offsetWidth > 0 ? [[column.key, contentWidth(header)] as const] : [];
+        }),
+      ),
+    );
+  };
+
+  /* `from` is the width the resize starts at. A column the browser laid out narrower than its
+     minimum is not pushed out to it by a resize that only meant to touch it. */
+  const resizeTo = (column: Column<T>, width: number | null, from = Infinity) => {
+    const next = setColumnWidth(
       columnState,
       column.key,
-      width === null ? null : Math.max(width, minWidthOf(column)),
+      width === null ? null : Math.max(width, Math.min(minWidthOf(column), from)),
     );
+    columnState = width === null ? releaseColumnWidths(columns, next) : next;
   };
 
   /* Pointer capture keeps the moves coming to the handle while the pointer wanders over other
@@ -252,8 +289,13 @@
       // long as the pointer stays over the handle.
     }
 
-    const onMove = (move: PointerEvent) => resizeTo(column, start + move.clientX - origin);
+    const onMove = (move: PointerEvent) => {
+      resizing = column.key;
+      pinColumns();
+      resizeTo(column, start + move.clientX - origin, start);
+    };
     const onEnd = () => {
+      resizing = undefined;
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onEnd);
       handle.removeEventListener("pointercancel", onEnd);
@@ -271,11 +313,16 @@
     if (!header) return;
     const step = event.shiftKey ? RESIZE_STEP_LARGE : RESIZE_STEP;
     const current = columnWidth(column, columnState) ?? contentWidth(header);
+    const steps: Record<string, number | null> = {
+      ArrowLeft: current - step,
+      ArrowRight: current + step,
+      Home: null,
+    };
+    if (!(event.key in steps)) return;
 
-    if (event.key === "ArrowLeft") resizeTo(column, current - step);
-    else if (event.key === "ArrowRight") resizeTo(column, current + step);
-    else if (event.key === "Home") resizeTo(column, null);
-    else return;
+    const width = steps[event.key];
+    if (width !== null) pinColumns();
+    resizeTo(column, width, current);
     event.preventDefault();
   };
 
@@ -387,7 +434,9 @@ as pills above the first card.
 
 The reader can arrange the columns, when the table asks for it. `columnsLabel` adds a menu that
 shows, hides and reorders them; `resizable` adds a drag handle to every header's edge; `storageKey`
-remembers both across reloads. All three are off by default, and a column says whether it takes
+remembers both across reloads. A resize changes one column and leaves the others where they are:
+the table scrolls inside its box once the columns outgrow it, and ends in an empty strip when they
+add up to less. All three are off by default, and a column says whether it takes
 part — `hideable`, `hiddenByDefault`, `resizable`, `minWidth`. The arrangement is one bindable
 `columnState`, stored as overrides of what the columns declare, so adding a column in a later
 release neither loses a stored layout nor ends up somewhere nobody put it. Sorting by a column the
@@ -497,10 +546,10 @@ different component.
     </div>
   {/if}
   <table
+    bind:this={table}
     class={["plinth-table table", className]}
     class:has-card={card !== undefined}
     class:plinth-menu-sorted={sortMenuLabel !== undefined}
-    class:plinth-sized={sized}
     aria-label={label}
     aria-busy={loading}
   >
@@ -511,29 +560,42 @@ different component.
           <th
             scope="col"
             data-align={alignOf(column)}
-            class={["plinth-head", isSortable(column) && "plinth-sortable", column.class]}
+            class={[
+              "plinth-head",
+              isSortable(column) && "plinth-sortable",
+              sized && width === undefined && "plinth-loose",
+              column.class,
+            ]}
             aria-sort={isSortable(column) ? ariaSort(sort, column) : undefined}
           >
-            <!-- A dragged width is applied to a box inside the cell rather than to the cell: a table
-                 cell treats its width as a minimum and grows to fit what it holds, where a block
-                 with a width and hidden overflow really is that wide, and the column follows. -->
+            <!-- A width is applied to a box inside the cell rather than to the cell: a table cell
+                 treats its width as a minimum and grows to fit what it holds, where a block with a
+                 width and hidden overflow really is that wide, and the column follows. A column the
+                 reader cannot resize keeps its width as a floor instead, since they would have no
+                 way to bring back what it cut off. -->
             {#if width !== undefined}
-              <div class="plinth-fit" style:--plinth-column-width="{width}px">
+              <div
+                class="plinth-fit"
+                class:plinth-floor={!isColumnResizable(column)}
+                style:--plinth-column-width="{width}px"
+              >
                 {@render headerBody(column)}
               </div>
             {:else}
               {@render headerBody(column)}
             {/if}
             {#if resizable && isColumnResizable(column)}
+              {@const held = width === undefined ? undefined : Math.round(width)}
               <!-- A focusable separator is the ARIA pattern for a splitter the keyboard can move;
                    its value is the width it sets, so a screen reader hears the change. -->
               <span
                 class="plinth-resize"
+                class:plinth-resizing={resizing === column.key}
                 role="separator"
                 aria-orientation="vertical"
                 aria-label={resizeLabel(column)}
-                aria-valuenow={width}
-                aria-valuemin={minWidthOf(column)}
+                aria-valuenow={held}
+                aria-valuemin={Math.min(minWidthOf(column), held ?? Infinity)}
                 tabindex="0"
                 onpointerdown={(event) => startResize(event, column)}
                 ondblclick={() => resizeTo(column, null)}
@@ -542,13 +604,16 @@ different component.
             {/if}
           </th>
         {/each}
+        {#if sized}
+          <th class="plinth-head plinth-filler" aria-hidden="true"></th>
+        {/if}
       </tr>
     </thead>
 
     <tbody>
       {#if failed}
         <tr>
-          <td class="plinth-failed" colspan={shown.length}>
+          <td class="plinth-failed" colspan={span}>
             {#if errorState}
               {@render errorState(error, onRetry)}
             {:else}
@@ -569,11 +634,14 @@ different component.
                 <Skeleton class="plinth-placeholder-bar" />
               </td>
             {/each}
+            {#if sized}
+              <td class="plinth-filler"></td>
+            {/if}
           </tr>
         {/each}
       {:else if visible.length === 0}
         <tr>
-          <td class="plinth-empty" colspan={shown.length}>
+          <td class="plinth-empty" colspan={span}>
             {#if empty}{@render empty()}{:else}No data{/if}
           </td>
         </tr>
@@ -593,7 +661,7 @@ different component.
             onkeydown={onRowClick ? (event) => onRowKey(event, row) : undefined}
           >
             {#if card && form !== "table"}
-              <td class="plinth-card" colspan={shown.length}>{@render card(row, index)}</td>
+              <td class="plinth-card" colspan={span}>{@render card(row, index)}</td>
             {/if}
             {#if !card || form !== "card"}
               {#each shown as column (column.key)}
@@ -601,10 +669,19 @@ different component.
                 <td
                   data-label={column.label}
                   data-align={alignOf(column)}
-                  class={["plinth-cell", column.numeric && "tabular-nums", column.class]}
+                  class={[
+                    "plinth-cell",
+                    column.numeric && "tabular-nums",
+                    sized && width === undefined && "plinth-loose",
+                    column.class,
+                  ]}
                 >
                   {#if width !== undefined}
-                    <div class="plinth-fit" style:--plinth-column-width="{width}px">
+                    <div
+                      class="plinth-fit"
+                      class:plinth-floor={!isColumnResizable(column)}
+                      style:--plinth-column-width="{width}px"
+                    >
                       {@render cellBody(column, row, index)}
                     </div>
                   {:else}
@@ -612,6 +689,9 @@ different component.
                   {/if}
                 </td>
               {/each}
+              {#if sized}
+                <td class="plinth-filler" aria-hidden="true"></td>
+              {/if}
             {/if}
           </tr>
         {/each}
@@ -672,22 +752,40 @@ different component.
     font-size: 0.8125rem;
   }
 
-  /* A table with a dragged column is as wide as its columns add up to, rather than as wide as its
-     box: stretched to the box, the browser would share the spare width out between the columns —
-     the dragged one included — and a drag would never land where the pointer let go. */
-  .plinth-sized {
-    width: max-content;
+  /* A table with widths still fills its box, and whatever the columns leave over goes to an empty
+     column at the end: left to the browser, the spare width would be shared out between the
+     columns — the dragged one included — and a drag would never land where the pointer let go. A
+     cell that asks for the whole table is given what the others do not need and nothing more, so
+     the filler is as wide as the gap and gone once the columns outgrow the box. */
+  .plinth-filler {
+    width: 100%;
+    /* Not negotiable: padding an app puts on every cell would give the gap a width of its own. */
+    padding: 0 !important;
+  }
+
+  /* The filler squeezes every other column down to the narrowest it can be, which for a column
+     with no width has to mean its content on one line, not its longest word. */
+  .plinth-loose {
+    white-space: nowrap;
   }
 
   .plinth-head {
     position: relative;
   }
 
+  /* What the box holds wraps or not as the cell around it says, the way it did before the column
+     had a width: a header that stood on two lines is pinned on two lines, and only what cannot
+     wrap is cut off. */
   .plinth-fit {
     width: var(--plinth-column-width);
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  .plinth-floor {
+    width: auto;
+    min-width: var(--plinth-column-width);
+    overflow: visible;
   }
 
   .plinth-resize {
@@ -714,10 +812,16 @@ different component.
     transition: opacity 0.12s ease;
   }
 
-  /* The handle only shows where it is useful — under the pointer, or under the keyboard. */
+  /* The handle only shows where it is useful — under the pointer, under the keyboard, or in the
+     middle of a drag that has left its header behind. */
   .plinth-head:hover .plinth-resize::after,
-  .plinth-resize:focus-visible::after {
+  .plinth-resize:focus-visible::after,
+  .plinth-resizing::after {
     opacity: 1;
+  }
+
+  .plinth-resizing::after {
+    background: var(--color-primary);
   }
 
   .plinth-resize:focus-visible {
@@ -844,17 +948,18 @@ different component.
 
     /* Widths are a table-form arrangement. A card has no columns to size, so the dragged widths
        step aside here and come back when the box widens again. */
-    .plinth-table.plinth-sized {
-      width: 100%;
+    .plinth-loose {
+      white-space: normal;
     }
 
     .plinth-fit {
       width: auto;
+      min-width: 0;
       overflow: visible;
-      white-space: normal;
     }
 
-    .plinth-resize {
+    .plinth-resize,
+    .plinth-filler {
       display: none;
     }
 

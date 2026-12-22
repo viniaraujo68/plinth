@@ -133,10 +133,10 @@ export interface FilterGroup {
 export type FilterNode = FilterRule | FilterGroup;
 
 /**
- * The part of a table the reader arranges: which columns show, in what order, and how wide the
- * ones they dragged are. Everything is an override of what the columns declare, so a table whose
- * columns change — one added by a later release, one that only exists for some data — reads an old
- * state without losing its own defaults, and an empty state means "as declared".
+ * The part of a table the reader arranges: which columns show, in what order, and how wide they
+ * are once one has been resized. Everything is an override of what the columns declare, so a table
+ * whose columns change — one added by a later release, one that only exists for some data — reads
+ * an old state without losing its own defaults, and an empty state means "as declared".
  */
 export interface ColumnState {
   /**
@@ -146,6 +146,9 @@ export interface ColumnState {
   order: string[];
   /** Per-key shown or hidden, over the column's own `hiddenByDefault`. */
   visibility: Record<string, boolean>;
-  /** Widths the reader dragged, in pixels. A column with no entry sizes to its content. */
+  /**
+   * Column widths, in pixels. The first resize records one for every column on screen, so the
+   * others stay put while one is dragged; a column with no entry sizes to its content.
+   */
   widths: Record<string, number>;
 }

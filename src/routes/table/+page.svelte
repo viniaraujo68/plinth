@@ -273,7 +273,10 @@
     <p class="max-w-2xl text-sm text-base-content/70">
       <code class="kbd kbd-sm">resizable</code> grows a handle on every header's right edge: drag
       it, double-click it to hand the column back to its content, or focus it and use the arrow
-      keys, with Shift for bigger steps and Home to reset. Everything lands in one bound
+      keys, with Shift for bigger steps and Home to reset. Only that column changes: the first
+      resize pins the others at the width they have on screen, so the rest of the table slides
+      instead of reflowing, and scrolls inside its box once it outgrows it. Everything lands in one
+      bound
       <code class="kbd kbd-sm">columnState</code>, and <code class="kbd kbd-sm">storageKey</code> keeps
       it across a reload.
     </p>

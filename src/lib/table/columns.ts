@@ -82,15 +82,15 @@ export const canHideColumn = <T>(
   return visibleColumns(columns, state).length > 1;
 };
 
-/** The width the reader dragged, never below the column's minimum; `undefined` sizes to content. */
+/**
+ * The width the column is held at; `undefined` sizes to content. It can be below the column's
+ * minimum, which bounds what a reader can drag the column to and not what the first resize found
+ * on screen. A column that cannot be resized has one too, as the width that resize found it at.
+ */
 export const columnWidth = <T>(
   column: Column<T>,
   state: ColumnState | undefined,
-): number | undefined => {
-  const width = state?.widths[column.key];
-  if (width === undefined || !isColumnResizable(column)) return undefined;
-  return Math.max(width, minWidthOf(column));
-};
+): number | undefined => state?.widths[column.key];
 
 const withDefaults = (state: ColumnState | undefined): ColumnState => state ?? emptyColumnState();
 
@@ -135,6 +135,40 @@ export const setColumnWidth = (
   return {
     ...current,
     widths: width === null ? others : { ...others, [key]: Math.round(width) },
+  };
+};
+
+/**
+ * Records the widths a table was found at, as measured: rounded, each column would shift by a
+ * fraction of a pixel and the table by the sum of them. A width the state already has wins, since
+ * it is one the reader chose.
+ */
+export const pinColumnWidths = (
+  state: ColumnState | undefined,
+  widths: Record<string, number>,
+): ColumnState => {
+  const current = withDefaults(state);
+  return { ...current, widths: { ...widths, ...current.widths } };
+};
+
+/**
+ * Forgets the widths of the columns that cannot be resized once no other column has one. Those
+ * widths were written down by a resize and have no handle to take them back with, so they would
+ * otherwise hold the table in the resized layout after the reader reset every column they could.
+ */
+export const releaseColumnWidths = <T>(
+  columns: readonly Column<T>[],
+  state: ColumnState | undefined,
+): ColumnState => {
+  const current = withDefaults(state);
+  const held = (column: Column<T>) => column.key in current.widths;
+  if (columns.some((column) => isColumnResizable(column) && held(column))) return current;
+  const locked = new Set(
+    columns.filter((column) => !isColumnResizable(column)).map((column) => column.key),
+  );
+  return {
+    ...current,
+    widths: Object.fromEntries(Object.entries(current.widths).filter(([key]) => !locked.has(key))),
   };
 };
 
