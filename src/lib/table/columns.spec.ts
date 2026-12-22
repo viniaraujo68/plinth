@@ -8,6 +8,7 @@ import {
   orderColumns,
   parseColumnState,
   readColumnState,
+  releaseColumnWidths,
   setColumnVisible,
   setColumnWidth,
   visibleColumns,
@@ -119,6 +120,13 @@ describe("widths", () => {
     const sized = setColumnWidth(undefined, "year", 140.6);
     expect(sized.widths).toEqual({ year: 141 });
     expect(setColumnWidth(sized, "year", null).widths).toEqual({});
+  });
+
+  it("holds a fixed column's width only while another column has one", () => {
+    const columns: Column<Row>[] = [...COLUMNS, { key: "actions", label: "", resizable: false }];
+    const pinned = state({ widths: { year: 80, actions: 40 } });
+    expect(releaseColumnWidths(columns, pinned).widths).toEqual({ year: 80, actions: 40 });
+    expect(releaseColumnWidths(columns, state({ widths: { actions: 40 } })).widths).toEqual({});
   });
 });
 

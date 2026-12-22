@@ -28,6 +28,8 @@
     withLayout?: boolean;
     columnsLabel?: string;
     resizable?: boolean;
+    /** Takes the resize handle off the actions column. */
+    withFixedActions?: boolean;
     storageKey?: string | null;
     initialColumnState?: ColumnState;
     withToolbar?: boolean;
@@ -44,6 +46,7 @@
     withLayout = false,
     columnsLabel,
     resizable = false,
+    withFixedActions = false,
     storageKey = null,
     initialColumnState,
     withToolbar = false,
@@ -63,7 +66,7 @@
     { key: "name", label: "Language", hideable: !withLayout },
     { key: "year", label: "Year", numeric: true, minWidth: 60 },
     { key: "typing", label: "Typing", cell: typingBadge, hiddenByDefault: withLayout },
-    { key: "actions", label: "Actions", sortable: false },
+    { key: "actions", label: "Actions", sortable: false, resizable: !withFixedActions },
   ]);
 </script>
 

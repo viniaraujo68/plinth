@@ -151,6 +151,27 @@ export const pinColumnWidths = (
   return { ...current, widths: { ...widths, ...current.widths } };
 };
 
+/**
+ * Forgets the widths of the columns that cannot be resized once no other column has one. Those
+ * widths were written down by a resize and have no handle to take them back with, so they would
+ * otherwise hold the table in the resized layout after the reader reset every column they could.
+ */
+export const releaseColumnWidths = <T>(
+  columns: readonly Column<T>[],
+  state: ColumnState | undefined,
+): ColumnState => {
+  const current = withDefaults(state);
+  const held = (column: Column<T>) => column.key in current.widths;
+  if (columns.some((column) => isColumnResizable(column) && held(column))) return current;
+  const locked = new Set(
+    columns.filter((column) => !isColumnResizable(column)).map((column) => column.key),
+  );
+  return {
+    ...current,
+    widths: Object.fromEntries(Object.entries(current.widths).filter(([key]) => !locked.has(key))),
+  };
+};
+
 /** Whether the state asks for anything other than what the columns declare. */
 export const isColumnStateEmpty = (state: ColumnState | undefined): boolean =>
   !state ||

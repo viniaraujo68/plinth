@@ -12,6 +12,7 @@
   import {
     columnWidth,
     isColumnResizable,
+    releaseColumnWidths,
     minWidthOf,
     pinColumnWidths,
     readColumnState,
@@ -242,24 +243,31 @@
   /* A table nobody resized yet is laid out by the browser, which shares the box between the
      columns. The first resize takes that layout as it stands and writes it down as widths, so the
      one column the reader is moving is the only thing that moves — left to the browser, every
-     other column would fall back to its content the moment one of them had a width. */
+     other column would fall back to its content the moment one of them had a width. A header
+     that is not rendered, as one a responsive class hides, has no layout to write down. */
   const pinColumns = () => {
     if (sized || !table) return;
     const headers = table.querySelectorAll<HTMLElement>("thead th");
     columnState = pinColumnWidths(
       columnState,
-      Object.fromEntries(shown.map((column, index) => [column.key, contentWidth(headers[index])])),
+      Object.fromEntries(
+        shown.flatMap((column, index) => {
+          const header = headers[index];
+          return header.offsetWidth > 0 ? [[column.key, contentWidth(header)] as const] : [];
+        }),
+      ),
     );
   };
 
   /* `from` is the width the resize starts at. A column the browser laid out narrower than its
      minimum is not pushed out to it by a resize that only meant to touch it. */
   const resizeTo = (column: Column<T>, width: number | null, from = Infinity) => {
-    columnState = setColumnWidth(
+    const next = setColumnWidth(
       columnState,
       column.key,
       width === null ? null : Math.max(width, Math.min(minWidthOf(column), from)),
     );
+    columnState = width === null ? releaseColumnWidths(columns, next) : next;
   };
 
   /* Pointer capture keeps the moves coming to the handle while the pointer wanders over other
@@ -312,14 +320,10 @@
     };
     if (!(event.key in steps)) return;
 
-    pinColumns();
-    resizeTo(column, steps[event.key], current);
+    const width = steps[event.key];
+    if (width !== null) pinColumns();
+    resizeTo(column, width, current);
     event.preventDefault();
-  };
-
-  const fitToContent = (column: Column<T>) => {
-    pinColumns();
-    resizeTo(column, null);
   };
 
   const isSortable = (column: Column<T>) => column.sortable !== false;
@@ -546,7 +550,6 @@ different component.
     class={["plinth-table table", className]}
     class:has-card={card !== undefined}
     class:plinth-menu-sorted={sortMenuLabel !== undefined}
-    class:plinth-sized={sized}
     aria-label={label}
     aria-busy={loading}
   >
@@ -582,6 +585,7 @@ different component.
               {@render headerBody(column)}
             {/if}
             {#if resizable && isColumnResizable(column)}
+              {@const held = width === undefined ? undefined : Math.round(width)}
               <!-- A focusable separator is the ARIA pattern for a splitter the keyboard can move;
                    its value is the width it sets, so a screen reader hears the change. -->
               <span
@@ -590,11 +594,11 @@ different component.
                 role="separator"
                 aria-orientation="vertical"
                 aria-label={resizeLabel(column)}
-                aria-valuenow={width === undefined ? undefined : Math.round(width)}
-                aria-valuemin={minWidthOf(column)}
+                aria-valuenow={held}
+                aria-valuemin={Math.min(minWidthOf(column), held ?? Infinity)}
                 tabindex="0"
                 onpointerdown={(event) => startResize(event, column)}
-                ondblclick={() => fitToContent(column)}
+                ondblclick={() => resizeTo(column, null)}
                 onkeydown={(event) => onResizeKey(event, column)}
               ></span>
             {/if}
